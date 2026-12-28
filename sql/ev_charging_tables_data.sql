@@ -201,6 +201,12 @@ CREATE TABLE TRANSACTION (
     )
 );
 
+-- sequence for atomic transaction ID generation (seeded rows use 701..705)
+CREATE SEQUENCE seq_transaction_id
+    START WITH 710
+    INCREMENT BY 1
+    NOCACHE;
+
 
 -- sample data
 

@@ -140,6 +140,7 @@ CREATE OR REPLACE PROCEDURE sp_complete_charging_session (
     v_meter_start CHARGING_SESSION.Meter_Start_kWh%TYPE;
     v_tariff_id CHARGING_SESSION.Tariff_ID%TYPE;
     v_charger_id CHARGING_SESSION.Charger_ID%TYPE;
+    v_actual_end CHARGING_SESSION.Actual_End_Time%TYPE;
     v_overtime_rate TARIFF.Overtime_Rate%TYPE;
     v_existing_trx NUMBER;
     v_energy_kwh NUMBER(10,2);
@@ -148,6 +149,20 @@ CREATE OR REPLACE PROCEDURE sp_complete_charging_session (
     v_tax_amount NUMBER(10,2);
     v_next_trx_id NUMBER(10);
 BEGIN
+    IF NVL(p_overtime_mins, 0) < 0 THEN
+        RAISE_APPLICATION_ERROR(-20012, 'Overtime minutes cannot be negative.');
+    END IF;
+
+    SELECT Meter_Start_kWh, Tariff_ID, Charger_ID, Actual_End_Time
+    INTO v_meter_start, v_tariff_id, v_charger_id, v_actual_end
+    FROM CHARGING_SESSION
+    WHERE Session_ID = p_session_id
+    FOR UPDATE;
+
+    IF v_actual_end IS NOT NULL THEN
+        RAISE_APPLICATION_ERROR(-20013, 'This charging session has already been completed.');
+    END IF;
+
     SELECT COUNT(*)
     INTO v_existing_trx
     FROM TRANSACTION
@@ -156,15 +171,6 @@ BEGIN
     IF v_existing_trx > 0 THEN
         RAISE_APPLICATION_ERROR(-20011, 'This session already has a transaction.');
     END IF;
-
-    IF NVL(p_overtime_mins, 0) < 0 THEN
-        RAISE_APPLICATION_ERROR(-20012, 'Overtime minutes cannot be negative.');
-    END IF;
-
-    SELECT Meter_Start_kWh, Tariff_ID, Charger_ID
-    INTO v_meter_start, v_tariff_id, v_charger_id
-    FROM CHARGING_SESSION
-    WHERE Session_ID = p_session_id;
 
     v_energy_kwh := p_meter_end_kwh - v_meter_start;
     IF v_energy_kwh < 0 THEN
@@ -183,7 +189,7 @@ BEGIN
         Meter_End_kWh = p_meter_end_kwh
     WHERE Session_ID = p_session_id;
 
-    SELECT NVL(MAX(Transaction_ID), 700) + 1 INTO v_next_trx_id FROM TRANSACTION;
+    v_next_trx_id := seq_transaction_id.NEXTVAL;
 
     INSERT INTO TRANSACTION (
         Transaction_ID, Transaction_Date, Energy_Cost, Overtime_Charge,
@@ -199,7 +205,7 @@ BEGIN
     SET Charger_Status = 'Available'
     WHERE Charger_ID = v_charger_id;
 
-    COMMIT;
+    -- Caller-controlled transaction: COMMIT or ROLLBACK is handled by the invoking client/APEX process.
 END;
 /
 
@@ -332,37 +338,3 @@ SELECT XMLCAST(
     ) AS VARCHAR2(200)
 ) AS Available_Connector_Types
 FROM DUAL;
-
-
--- transaction example (savepoint, rollback, commit)
-BEGIN
-    INSERT INTO CHARGING_SESSION (
-        Session_ID, Actual_Start_Time, Actual_End_Time, Auth_Method,
-        Meter_Start_kWh, Meter_End_kWh, Plate_No, Charger_ID,
-        Tariff_ID, Reservation_ID
-    ) VALUES (
-        605, SYSTIMESTAMP, NULL, 'App_QR',
-        2000.00, NULL, 'CA-4821-EV', 201,
-        3, NULL
-    );
-
-    SAVEPOINT sp_session_started;
-
-    -- failed payment attempt
-    INSERT INTO TRANSACTION (
-        Transaction_ID, Transaction_Date, Energy_Cost, Overtime_Charge,
-        Penalty_Charge, Tax_Amount, Payment_Method, Payment_Status,
-        Session_ID, Reservation_ID
-    ) VALUES (
-        706, SYSTIMESTAMP, 160.00, 0, 0, 22.40, 'Credit_Card', 'Failed', 605, NULL
-    );
-
-    ROLLBACK TO sp_session_started;
-    COMMIT;
-END;
-/
-
--- check result
-SELECT Session_ID, Plate_No, Auth_Method FROM CHARGING_SESSION WHERE Session_ID = 605;
-SELECT Charger_ID, Connector_Type, Charger_Status FROM CHARGER WHERE Charger_ID = 201;
-SELECT * FROM TRANSACTION WHERE Transaction_ID = 706;
