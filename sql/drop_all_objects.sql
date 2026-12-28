@@ -5,19 +5,21 @@ DECLARE
         EXECUTE IMMEDIATE p_ddl;
     EXCEPTION
         WHEN OTHERS THEN
-            IF SQLCODE NOT IN (-942, -4080, -4043) THEN
+            IF SQLCODE NOT IN (-942, -2289, -4080, -4043) THEN
                 RAISE;
             END IF;
     END;
 BEGIN
     -- triggers
     safe_drop('DROP TRIGGER trg_validate_reservation');
-    safe_drop('DROP TRIGGER trg_set_connector_occupied');
     safe_drop('DROP TRIGGER trg_set_charger_in_use');
 
     -- procedure and function
     safe_drop('DROP PROCEDURE sp_complete_charging_session');
     safe_drop('DROP FUNCTION fn_calculate_energy_cost');
+
+    -- sequence
+    safe_drop('DROP SEQUENCE seq_transaction_id');
 
     -- tables
     safe_drop('DROP TABLE TRANSACTION CASCADE CONSTRAINTS PURGE');
@@ -27,7 +29,6 @@ BEGIN
     safe_drop('DROP TABLE VEHICLE CASCADE CONSTRAINTS PURGE');
     safe_drop('DROP TABLE OWNER_PHONE CASCADE CONSTRAINTS PURGE');
     safe_drop('DROP TABLE EV_OWNER CASCADE CONSTRAINTS PURGE');
-    safe_drop('DROP TABLE CONNECTOR CASCADE CONSTRAINTS PURGE');
     safe_drop('DROP TABLE MAINTENANCE_PARTS CASCADE CONSTRAINTS PURGE');
     safe_drop('DROP TABLE MAINTENANCE CASCADE CONSTRAINTS PURGE');
     safe_drop('DROP TABLE CHARGER CASCADE CONSTRAINTS PURGE');
